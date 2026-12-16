@@ -2,6 +2,7 @@
 
 #include "DABColumn.h"
 #include "DABGraph.h"
+#include "DABActorRemoval.h"
 #include "DABPrivate.h"
 #include "DABToolSettings.h"
 #include "DABTool.h"
@@ -202,11 +203,7 @@ void UDABBuilderSubsystem::DestroyWall(ADABWall* Wall)
 {
 	ADABWall* Previous = WallBeingDestroyed;
 	WallBeingDestroyed = Wall;
-#if WITH_EDITOR
-	GetWorld()->EditorDestroyActor(Wall, true);
-#else
-	Wall->Destroy();
-#endif
+	DABPrivate::DestroyManagedActor(Wall);
 	WallBeingDestroyed = Previous;
 }
 

@@ -8,6 +8,7 @@
 #include "DABInsertionActor.h"
 #include "DABInsertionComponent.h"
 #include "DABInsertionPresetAsset.h"
+#include "DABActorRemoval.h"
 #include "DABPrivate.h"
 #include "DABToolSettings.h"
 #include "Engine/CollisionProfile.h"
@@ -401,11 +402,7 @@ void ADABWall::DestroyInsertionActor()
 	InsertionActor = nullptr;
 	if (IsValid(Doomed) && !Doomed->IsActorBeingDestroyed())
 	{
-#if WITH_EDITOR
-		GetWorld()->EditorDestroyActor(Doomed, true);
-#else
-		Doomed->Destroy();
-#endif
+		DABPrivate::DestroyManagedActor(Doomed);
 	}
 }
 

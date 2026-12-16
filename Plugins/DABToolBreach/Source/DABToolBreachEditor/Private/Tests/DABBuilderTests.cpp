@@ -102,7 +102,7 @@ namespace DABBuilderTest
 		}
 		~FModeOn()
 		{
-			GEditor->SelectNone(false, true);
+			GEditor->SelectNone(true, true);
 			GLevelEditorModeTools().DeactivateMode(UDABBuilderMode::ModeId);
 			GLevelEditorModeTools().ActivateDefaultMode();
 		}
@@ -257,7 +257,7 @@ bool FDABBuilderSelectMode::RunTest(const FString& Parameters)
 	Modes.ActivateMode(UDABBuilderMode::ModeId);
 	ON_SCOPE_EXIT
 	{
-		GEditor->SelectNone(false, true);
+		GEditor->SelectNone(true, true);
 		Modes.DeactivateMode(UDABBuilderMode::ModeId);
 		Modes.ActivateDefaultMode();
 	};

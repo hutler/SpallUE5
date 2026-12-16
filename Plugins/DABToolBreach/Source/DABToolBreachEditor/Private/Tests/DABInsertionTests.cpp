@@ -706,10 +706,12 @@ bool FDABRemoveBySelection::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a wall plus another wall's window: both walls"), Mixed.Num() == 2 && Mixed.Contains(Third) && Mixed.Contains(Second));
 
 	TestEqual(TEXT("the panel's Remove on that selection"), DABBuildActions::RemoveInsertions(DABBuildActions::GetSelectedOpeningWalls()), 2);
+	TestTrue(TEXT("the unrelated selected wall stays selected"), Third->IsSelected());
+	TestEqual(TEXT("the removed window leaves the selection"), GEditor->GetSelectedActors()->Num(), 1);
 	TestTrue(TEXT("those two lost their openings, the first kept its door"), !Third->bHasInsertion && !Second->bHasInsertion && First->bHasInsertion);
 	TestEqual(TEXT("the window actor is gone"), DIT::CountLive<ADABExampleWindow>(World), 0);
 	TestEqual(TEXT("the door actor stays"), DIT::CountLive<ADABExampleDoor>(World), 1);
-	GEditor->SelectNone(false, true);
+	GEditor->SelectNone(true, true);
 	return true;
 }
 
@@ -751,7 +753,7 @@ bool FDABDeleteDoorActor::RunTest(const FString& Parameters)
 	TestEqual(TEXT("preset swap: no door"), DIT::CountLive<ADABExampleDoor>(World), 0);
 	UDABBuilderSubsystem::Get(World)->Unlink(A, B);
 	TestEqual(TEXT("unlink: the window goes with its wall"), DIT::CountLive<ADABExampleWindow>(World), 0);
-	GEditor->SelectNone(false, true);
+	GEditor->SelectNone(true, true);
 	return true;
 }
 

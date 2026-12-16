@@ -18,6 +18,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Editor.h"
+#include "Engine/Selection.h"
 #include "Engine/World.h"
 #include "GeometryScript/MeshQueryFunctions.h"
 #include "Materials/Material.h"
@@ -544,17 +545,27 @@ bool FDABUnlinkDelete::RunTest(const FString& Parameters)
 	ADABColumn* B = SpawnColumn(World, 500, 0);
 	Builder->Link(A, B);
 
+	ADABWall* SelectedWall = Builder->FindWall(A, B);
+	if (!TestNotNull(TEXT("wall to unlink"), SelectedWall)) { return false; }
+	GEditor->SelectNone(false, true);
+	GEditor->SelectActor(SelectedWall, true, true);
+	TestTrue(TEXT("wall selected before unlink"), SelectedWall->IsSelected());
 	TestTrue(TEXT("Unlink returns true"), Builder->Unlink(A, B));
+	TestEqual(TEXT("unlink clears the removed wall from selection"), GEditor->GetSelectedActors()->Num(), 0);
 	TestEqual(TEXT("unlink: no wall"), Builder->GetAllWalls().Num(), 0);
 	TestTrue(TEXT("unlink: lists empty"), A->LinkedColumns.Num() == 0 && B->LinkedColumns.Num() == 0);
 	TestFalse(TEXT("unlinking again returns false"), Builder->Unlink(A, B));
+	GEditor->SelectNone(true, true);
 	TestTrue(TEXT("undo unlink"), GEditor->UndoTransaction());
 	TArray<ADABWall*> Walls = Builder->GetAllWalls();
 	if (TestEqual(TEXT("undo unlink: wall back"), Walls.Num(), 1))
 	{
+		TestTrue(TEXT("undo unlink: wall selected again"), Walls[0]->IsSelected());
 		TestEqual(TEXT("undo unlink: triangles"), Walls[0]->Mesh->GetDynamicMesh()->GetTriangleCount(), 12);
 		TestEqual(TEXT("undo unlink: wall box min"), LocalBox(Walls[0]).Min, FVector(-237.0, -10.0, 0.0), 1e-4f);
 	}
+
+	GEditor->SelectNone(true, true);
 
 	// Delete pillar B: its wall goes, and A forgets it.
 	Transact([&]() { World->EditorDestroyActor(B, true); });

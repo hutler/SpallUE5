@@ -28,6 +28,8 @@ namespace
 USpallGameInstance::USpallGameInstance(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	// The demo does not use voice chat or talking status callbacks.
+	bEnableTalkingStatusDelegate = false;
 	bAutoJoinSessionOnAcceptedUserInviteReceived = true;
 	bAutoTravelOnAcceptedUserInviteReceived = true;
 }
