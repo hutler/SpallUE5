@@ -113,6 +113,7 @@ bool FSpallTileBoxBuildsAtRunTime::RunTest(const FString&)
 	const UBodySetup* Body = Mesh->GetBodySetup();
 	if (TestNotNull(TEXT("a body setup"), Body) && TestEqual(TEXT("one box"), Body->AggGeom.BoxElems.Num(), 1))
 	{
+		TestTrue(TEXT("complex queries use the tile box"), Body->GetCollisionTraceFlag() == CTF_UseSimpleAsComplex);
 		const FKBoxElem& B = Body->AggGeom.BoxElems[0];
 		TestTrue(*FString::Printf(TEXT("the collision box is the tile (%g x %g x %g at %s)"), B.X, B.Y, B.Z, *B.Center.ToString()),
 			FMath::IsNearlyEqual(B.X, 100.f, 1e-3f) && FMath::IsNearlyEqual(B.Y, 1.25f, 1e-3f) && FMath::IsNearlyEqual(B.Z, 100.f, 1e-3f)

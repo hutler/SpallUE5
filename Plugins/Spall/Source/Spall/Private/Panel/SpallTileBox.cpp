@@ -93,17 +93,14 @@ UStaticMesh* Spall::BuildTileBox(UObject* Outer, double WidthCm, double HeightCm
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;               // the only path in a cooked game
 	Params.bBuildSimpleCollision = true;    // one box from the bounds: exactly the tile or sheet
-	// UE 5.8 prepares physics data during the build, before the box-only trace flag is applied.
+	// UE 5.8 creates physics meshes during the build. Select box-only queries first so the
+	// cooked game never requests triangle data from the render mesh.
+	Mesh->CreateBodySetup();
+	Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseSimpleAsComplex;
 	Params.bAllowCpuAccess = true;
 	Params.bCommitMeshDescription = false;
 	Params.bMarkPackageDirty = false;
 	if (!Mesh->BuildFromMeshDescriptions({&Desc}, Params)) { return nullptr; }
-	if (UBodySetup* Body = Mesh->GetBodySetup())
-	{
-		Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;  // no triangle data to cook; a box answers every query
-		Body->InvalidatePhysicsData();
-		Body->CreatePhysicsMeshes();
-	}
 	// Instanced tiles need explicit nav geometry. CreateNavCollision expects cooked data which cannot
 	// exist for a transient mesh, so gather the box directly from the runtime body.
 	UNavCollision* Nav = NewObject<UNavCollision>(Mesh, NAME_None, RF_Transient);
