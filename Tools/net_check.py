@@ -100,15 +100,18 @@ class Game:
 
     def hashes(self):
         """Every panel's confirmed hash: {id: (hash, pending, busy)}, and the log's item count."""
+        self.rejected = -1
         before = len(self.text())
         self.send('SpallHashes')
         if not self.wait_for(r'SPALL_HASHES', 10, 'hashes', since=before):
             return {}, -1
         fresh = self.text()[before:]
         panels = {int(i): (h, int(p), int(b)) for i, h, p, b in re.findall(r'SPALL_HASH (-?\d+) ([0-9a-f]{16}) pending=(\d+) busy=(\d)', fresh)}
-        items = re.search(r'SPALL_HASHES \d+ (-?\d+) \w+ rejected=(\d+)', fresh)
-        self.rejected = int(items.group(2)) if items else -1
-        return panels, int(items.group(1)) if items else -1
+        summary = re.search(r'SPALL_HASHES (\d+) (-?\d+) \w+ rejected=(\d+)', fresh)
+        if not summary or len(panels) != int(summary.group(1)):
+            return {}, -1
+        self.rejected = int(summary.group(3))
+        return panels, int(summary.group(2))
 
     def input_state(self):
         """The viewport's mouse capture, the cursor and the lobby: {'capture': ..., 'cursor': '0|1', 'lobby': '0|1'}."""
@@ -165,7 +168,7 @@ class Game:
         errors = re.findall(r'(LogSpall\w*: Error: [^\n]*)', text)
         print(f'{self.name} exit code {self.proc.returncode}; ensures {len(ensures)}; Spall errors {len(errors)}'
               + ''.join('\n    ' + e.strip() for e in (ensures + errors)[:6]), flush=True)
-        RESULTS.append((f'{self.name} quit clean (no ensures, no Spall errors)', not ensures and not errors))
+        RESULTS.append((f'{self.name} exited cleanly', self.proc.returncode == 0 and not ensures and not errors))
 
 
 def agree(games, what, tries=20):
@@ -254,6 +257,11 @@ try:
             HOST.send('SpallFireAtPlayer')
             time.sleep(0.4)
         sh, sa = HOST.status(), A.status()
+        # The pawn and PlayerState replicate separately. Wait briefly for the score
+        # while the pawn is still down. The post-respawn state must never satisfy this check.
+        deadline = time.monotonic() + 1.5
+        while sa.get('dead') == 1 and sa.get('deaths') == 0 and time.monotonic() < deadline:
+            sa = A.status()
         check('the fourth shot killed A: one kill, one death', sa.get('dead') == 1 and sa.get('deaths') == 1 and sh.get('kills') == 1, f'host {sh}, A {sa}')
         A.shot('dead_clientA')
         check('the kill feed reached the host and A', bool(re.search(r'SPALL_FEED .+', HOST.text()[before_host:]))

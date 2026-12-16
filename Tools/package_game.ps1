@@ -1,7 +1,8 @@
 # The playtest build: a DEVELOPMENT package of SpallHost (the network demo) for Win64, archived and zipped to share.
 #   powershell -ExecutionPolicy Bypass -File .\Tools\package_game.ps1            # build, cook, stage, archive, zip
 #   powershell -ExecutionPolicy Bypass -File .\Tools\package_game.ps1 -NoZip     # leave the folder only
-# Development build with logs and console support. Build SpallHostEditor before cooking.
+# Development build with logs and console support. Use -NoZip to keep local debug symbols.
+# Build SpallHostEditor before cooking.
 param([switch]$NoZip, [string]$Engine = $env:UE_ROOT)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -15,10 +16,12 @@ New-Item -ItemType Directory -Force (Split-Path $Log) | Out-Null
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out -Confirm:$false }
 
 "Spall game package: Development Win64 -> $Out"
+$StageOptions = @()
+if (-not $NoZip) { $StageOptions += '-nodebuginfo' }
 # Use loose files for the cook, and wait for concurrent UBT sessions to finish.
 & $Uat -WaitForUATMutex BuildCookRun "-project=$Project" -target=SpallHost -platform=Win64 -clientconfig=Development `
     -noP4 -utf8output -unattended -nocompileeditor -build -cook -stage -pak -iostore -compressed -prereqs `
-    -ubtargs=-WaitMutex -archive "-archivedirectory=$Out" "-AdditionalCookerOptions=-DDC-ForceMemoryCache -SkipZenStore" *> $Log
+    -ubtargs=-WaitMutex -archive "-archivedirectory=$Out" "-AdditionalCookerOptions=-DDC-ForceMemoryCache -ddc=InstalledNoZenLocalFallback -SkipZenStore" @StageOptions *> $Log
 $Code = $LASTEXITCODE
 Select-String -Path $Log -Pattern 'LogDABBake: Error|BUILD SUCCESSFUL|AutomationTool exiting with ExitCode' |
     ForEach-Object { $_.Line.Trim() } | Select-Object -Last 8
@@ -32,6 +35,8 @@ if ($Code -ne 0 -or -not (Test-Path $Exe)) {
 foreach ($Dir in @((Join-Path $Out 'Windows'), (Join-Path $Out 'Windows\SpallHost\Binaries\Win64'))) {
     if (Test-Path $Dir) { [IO.File]::WriteAllText((Join-Path $Dir 'steam_appid.txt'), '480') }
 }
+Copy-Item -LiteralPath (Join-Path $Root 'LICENSE') -Destination (Join-Path $Out 'Windows\LICENSE')
+Copy-Item -LiteralPath (Join-Path $Root 'Plugins\AdvancedSessionsPlugin\LICENSE.txt') -Destination (Join-Path $Out 'Windows\LICENSE-AdvancedSessions.txt')
 $Bytes = (Get-ChildItem -Recurse -File $Out | Measure-Object Length -Sum).Sum
 $Zip = ''
 if (-not $NoZip) {

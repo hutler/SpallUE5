@@ -109,11 +109,24 @@ if ($Check) {
 Invoke-BuildPlugin $McpPackage $McpLog @('-NoTargetPlatforms', "-Dependencies=$Plugin") -Descriptor $McpPlugin
 "SpallMCP built (editor)" | Out-Host
 
-# What a user needs, and nothing else: the build's own scratch goes; the design document comes along.
+# Keep the staged Intermediate directory. UnrealBuildTool needs the precompiled game manifests
+# and their object files when a Blueprint-only project packages the installed plugin.
 foreach ($Folder in $Package, $McpPackage) {
-    foreach ($Scratch in 'HostProject', 'Intermediate') {
-        $Path = Join-Path $Folder $Scratch
-        if (Test-Path $Path) { Remove-Item -Recurse -Force $Path }
+    $HostPath = Join-Path $Folder 'HostProject'
+    if (Test-Path -LiteralPath $HostPath) { Remove-Item -LiteralPath $HostPath -Recurse -Force }
+    Get-ChildItem -LiteralPath $Folder -File -Recurse -Filter '*.pdb' | Remove-Item -Force
+}
+if (-not $Check) {
+    foreach ($Config in 'Development', 'Shipping') {
+        $ModuleDir = Join-Path $Package "Intermediate\Build\Win64\x64\UnrealGame\$Config\Spall"
+        $Manifest = Join-Path $ModuleDir 'Spall.precompiled'
+        $Outputs = (Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json).OutputFiles
+        if (-not $Outputs) { throw "No precompiled outputs in $Manifest" }
+        foreach ($Output in $Outputs) {
+            if (-not (Test-Path -LiteralPath (Join-Path $ModuleDir $Output) -PathType Leaf)) {
+                throw "Missing $Config precompiled output: $Output"
+            }
+        }
     }
 }
 # SpallMCP's agent skill reads its text from the plugin's Docs folder at run time (BuildPlugin leaves Docs out).

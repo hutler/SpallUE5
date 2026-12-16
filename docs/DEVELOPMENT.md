@@ -36,6 +36,8 @@ Run performance tests with other builds stopped. Compare `Saved/Spall/perf.csv` 
 
 Use `.\Tools\package_plugin.ps1 -Check` for a standalone build in a temporary host. It checks Spall for the editor and for Development and Shipping game targets, then checks the editor-only SpallMCP plugin. Omit `-Check` to write the ZIP to `Dist/`. Run `.\Tools\package_game.ps1` separately to package the Win64 demo.
 
+Keep the plugin's packaged `Intermediate` directory when installing the ZIP. It contains the precompiled manifests and object files UnrealBuildTool needs to package a game. The demo ZIP includes the project and Advanced Sessions licenses. Use `.\Tools\package_game.ps1 -NoZip` to keep a local development folder with debug symbols.
+
 ## Regenerate content
 
 **The content generator replaces both demo maps and updates the starter assets.** Save custom work in a separate map or working copy first. A checkout already includes the maps and samples.
