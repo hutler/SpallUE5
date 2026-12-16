@@ -1,0 +1,14 @@
+* text=auto
+*.cpp text eol=lf
+*.h text eol=lf
+*.inl text eol=lf
+*.cs text eol=lf
+*.py text eol=lf
+*.ps1 text eol=crlf
+*.uasset binary
+*.umap binary
+*.ubulk binary
+*.uexp binary
+*.wav binary
+*.png binary
+*.pdf binary

@@ -1,0 +1,50 @@
+{
+  "_about": "Spall's material textures (SPEC-spall-tools 'studio_gen.bat --batch docs/art/studio_images.json'). Made by the owner's Studio with fixed seeds; Tools/make_content.py imports RawAssets/Textures into /Spall/Textures and the M_Spall_* looks sample them.",
+  "defaults": {
+    "label": "Spall",
+    "model": "z-image-turbo",
+    "size": "1024x1024"
+  },
+  "images": [
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Drywall_D.png",
+      "seed": 41001,
+      "prompt": "A flat close-up of a painted drywall wall, warm off-white matte paint with a faint roller stipple texture, evenly lit with soft diffuse light, viewed straight on, game texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Drywall_Core_D.png",
+      "seed": 41012,
+      "prompt": "A chalky white gypsum plaster surface, crumbly and porous with small pits and powdery grains, filling the whole frame, evenly lit, viewed straight on, flat texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Plank_D.png",
+      "seed": 41003,
+      "prompt": "Weathered horizontal pine planks nailed side by side, rough sawn brown boards with knots, nail heads and dark gaps between the boards, evenly lit with diffuse overcast light, viewed straight on, game texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Plank_Core_D.png",
+      "seed": 41004,
+      "prompt": "Freshly splintered pine wood fibres, pale yellow torn grain running sideways, close view, evenly lit, game texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Plywood_D.png",
+      "seed": 41005,
+      "prompt": "A sheet of birch plywood, light tan veneer with soft flowing wood grain and a few small knots, evenly lit, viewed straight on, game texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Plywood_Core_D.png",
+      "seed": 41016,
+      "prompt": "Thin parallel horizontal stripes of light and dark laminated wood, the edge layers of plywood filling the whole frame, evenly lit, viewed straight on, flat texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Metal_D.png",
+      "seed": 41007,
+      "prompt": "A brushed steel plate with fine horizontal scratches and a few scuffs, neutral grey, evenly lit, viewed straight on, game texture photograph."
+    },
+    {
+      "out": "../../RawAssets/Textures/T_Spall_Stud_D.png",
+      "seed": 41008,
+      "prompt": "The surface of a pine construction stud, light yellow wood with long straight vertical grain, evenly lit, viewed straight on, game texture photograph."
+    }
+  ]
+}

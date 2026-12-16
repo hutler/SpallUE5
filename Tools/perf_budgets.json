@@ -1,0 +1,94 @@
+{
+  "_about": "The budgets test.ps1 -Perf checks: SPEC.md section 9 item 4, the module specs (SPEC-spall-geometry, SPEC-spall-panel, SPEC-spall-debris, SPEC-spall-net) and the optimisation plan's O5 (render.*, panel.load_ms, the net ticks). Values are maxima. Loosening one is ask-first (SPEC.md section 8). The perf tests print 'SPALL_METRIC <name> <value>'; names here must match.",
+  "_tolerance": 0.10,
+  "_tolerance_about": "test.ps1 -Perf passes a value up to this fraction over its budget as NEAR (listed, not failing); owner 2026-10-24: 10% either side of a budget is not a big concern for now. Set 0 for strict budgets.",
+  "budgets": {
+    "geometry.cut_p95_ms": {
+      "max": 0.6,
+      "spec": "SPEC-spall-geometry: 200 Medium ellipse cuts on a 3 x 3 m sheet with merge, p95 per cut"
+    },
+    "geometry.radial_150_holes_ms": {
+      "max": 2.0,
+      "spec": "SPEC-spall-geometry: one Radial 60 cm cut on a sheet with 150 holes (worst of 5)"
+    },
+    "geometry.custom64_cut_p95_ms": {
+      "max": 1.0,
+      "spec": "tasks/optimization_plan.md B3 (2026-10-24): the same 200 cuts as geometry.cut_p95_ms with the largest custom cutter, a 64-point star turned by each cut, p95 per cut (Spall.Perf.Geometry)",
+      "note": "Measured 0.743, 0.734, 0.714 and 0.729 ms in four runs (the ellipse cuts 0.20-0.21 ms in the same runs: 3.6 times; the sheet ends with 3,714 vertices instead of 1,594). Set at the measured value plus about 35%, as O5 did; kept by the owner on 2026-10-24. Smaller cutters cost less."
+    },
+    "panel.bullet_worker_p95_ms": {
+      "max": 1.75,
+      "spec": "SPEC.md 9.4 / SPEC-spall-panel: worker time (cut + mesh) per bullet, p95 over 200 Medium events on the stud wall",
+      "note": "Raised from 1.5 to 1.75 by the owner on 2026-10-24 (O3, tasks/optimization_plan.md). The worker now also builds each cut tile's FDynamicMesh3 (USpallLayerComponent::BuildTileMesh: about 0.26 / 0.34 ms p50 / p95 for the slowest tile at 200 holes), which used to be built on the game thread at publish. In exchange, cut tiles draw on the static path: 100 walls with three tiles hit went from 4.2-4.5 to 2.1 ms of render thread (RenderCost phase H), and publish p95 from 0.26 to about 0.19 ms. Measured after O3: 1.46-1.55 ms. Lower it again if the build gets cheaper."
+    },
+    "panel.explosion_worker_ms": {
+      "max": 4.0,
+      "spec": "SPEC.md 9.4 / SPEC-spall-panel: worker time for one Radial 60 cm on the 2-sheet + studs wall with 150 holes (worst of 5)"
+    },
+    "panel.load_ms": {
+      "max": 0.6,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): game-thread time to spawn one 3 x 3 m stud wall (BeginPlay builds its sheets and studs), panels 21-200 averaged (Spall.Perf.Scale)",
+      "note": "Measured 0.383-0.410 ms in three runs (another session's tests ran alongside). It was 1.05-1.24 ms before O2 drew untouched sheets as boxes; with boxes off it is about 1.1 again."
+    },
+    "panel.publish_p95_ms": {
+      "max": 0.5,
+      "spec": "SPEC.md 9.4: game-thread apply per panel, p95 over 200 events (async collision cook)"
+    },
+    "panel.triangles_after_200": {
+      "max": 25000,
+      "spec": "SPEC.md 9.4: one panel's triangles after 200 events"
+    },
+    "render.untouched_100_walls_draws": {
+      "max": 220,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): draw calls 100 untouched 3 x 3 m stud walls add to a scene capture, boxes on (SpallCapture.RenderCost, phase G minus C)",
+      "note": "Measured 196 in every run (draw counts do not vary). 5,650 with boxes off, the state before O2."
+    },
+    "render.untouched_100_walls_ms": {
+      "max": 0.5,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): render-thread ms those walls add, medians of 60 captures (SpallCapture.RenderCost, G minus C)",
+      "note": "Measured -0.05 to 0.16 ms in three runs: a difference of two medians around 2.3 ms, so it wobbles. Boxes off: 1.50-1.68 ms now (cut tiles are static-draw meshes since O3), 5.8-6.5 ms before O2. The draw count is the precise guard; this one catches a large regression."
+    },
+    "render.hit_100_walls_draws": {
+      "max": 5500,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): draw calls of the same 100 walls with three tiles hit on each, boxes on (SpallCapture.RenderCost, H minus C)",
+      "note": "Measured 4,919 in every run. 7,151 with boxes off."
+    },
+    "render.hit_100_walls_ms": {
+      "max": 4.0,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): render-thread ms of the 100 hit walls, boxes on (SpallCapture.RenderCost, H minus C)",
+      "note": "Measured 1.90-2.95 ms in three runs while another session's tests ran alongside (2.08-2.15 on a quieter machine during O3). Before O3 (cut tiles as procedural meshes) it was 4.2-4.5 ms: this budget catches that on a quiet machine. Boxes off no longer shows here (2.06-2.39 ms); the draw count catches it."
+    },
+    "debris.build_request_p95_ms": {
+      "max": 0.1,
+      "spec": "SPEC-spall-debris: BuildRequest for a 64-chunk piece"
+    },
+    "debris.spawn_p95_ms": {
+      "max": 0.2,
+      "spec": "SPEC-spall-debris: Spawn, game thread (pooled; GPU run, editor play), p95 over the 180 pooled spawns of SpallCapture.DebrisPoolReuses",
+      "note": "Raised from 0.1 to 0.2 by the owner on 2026-10-24 (O4, tasks/optimization_plan.md). The 0.1 budget was written for the batched design (one live Niagara component per material fed by arrays); the shipped spawn takes a component from the engine's pool and activates it per burst. Measured over four runs of 180 spawns: p95 0.142-0.182 ms, p50 about 0.10, split about evenly between the pool hand-out (0.04), the nine parameters (0.02) and activation (0.04), so no single trim meets 0.1. Editor play; an editor build also pays an editor-only override copy per parameter. Batching is a later task (needs NS_Spall_Debris re-authored over MCP); lower this back to 0.1 when it lands."
+    },
+    "net.server_tick_200_panels_ms": {
+      "max": 0.01,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): ASpallNetState server tick with 200 damaged stud walls and 8,000 log items, average of 50 ticks (Spall.Perf.Scale)",
+      "note": "Measured 0.0008 ms in three runs. Before O1's per-panel index it was 1.22 ms (a scan of the log per panel); the budget catches that with a wide margin for timer noise."
+    },
+    "net.client_tick_200_panels_ms": {
+      "max": 0.05,
+      "spec": "tasks/optimization_plan.md O5 (2026-10-24): a client net state's tick (the hash check over every panel) with 200 damaged stud walls, average of 50 ticks (Spall.Perf.Scale)",
+      "note": "Measured 0.0177-0.0181 ms in three runs. Before O1 it was 0.46 ms."
+    },
+    "net.bytes_per_bullet": {
+      "max": 20.0,
+      "spec": "SPEC.md 5.4 'Bandwidth': 600 events well under 12 KB; bytes a client receives per server-logged bullet, incl. the late hash and packet overhead, less idle traffic (Spall.Host.Net.WireCostPerBullet)"
+    },
+    "net.bytes_per_project_bullet": {
+      "max": 21.0,
+      "spec": "tasks/optimization_plan.md B2 (2026-10-24): what a bullet with a project stimulus costs a client, measured like net.bytes_per_bullet (Spall.Host.Net.WireCostPerProjectBullet)",
+      "note": "Owner-approved escape layout: a project stimulus takes 6 bits more than a built-in (92 bits a hit). Measured before landing with a temporary switch: 20.10 bytes (three runs 20.11, 20.10, 20.10) against 19.37 for built-in bullets."
+    },
+    "net.snapshot_bytes_60_hits": {
+      "max": 65536,
+      "spec": "SPEC-spall-net 'Snapshot payload': at most 64 KB compressed; a stud wall after 60 hits (Spall.Net.SnapshotRoundTrips)"
+    }
+  }
+}
