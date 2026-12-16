@@ -9,6 +9,8 @@ Spall is a plugin for destructible walls, floors and ceilings. Build a wall from
 
 Spall rebuilds the affected tiles, updates collision and navigation, and spawns material-specific debris. In multiplayer, clients replay the server's ordered events to reconstruct the same openings.
 
+[Preview · MP4 · 17 s](https://github.com/hutler/SpallUE5/raw/refs/heads/main/docs/media/Spall-preview.mp4) · [Patterned cuts and clipped decorations](Plugins/Spall/Docs/PatternsAndDecorations.md) are available in the source build on `main`.
+
 **Primary technical reference** · [The Art of Destruction in Rainbow Six: Siege](https://www.youtube.com/watch?v=SjkQxowsL0I), presented by Julien L’Heureux (Ubisoft) at GDC 2016.
 
 <br clear="right">
