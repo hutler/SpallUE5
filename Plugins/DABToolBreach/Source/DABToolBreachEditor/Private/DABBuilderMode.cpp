@@ -13,6 +13,9 @@
 #include "DABWall.h"
 #include "Editor.h"
 #include "EditorViewportClient.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "EditorModeManager.h"
 #include "Engine/Selection.h"
 #include "InteractiveToolManager.h"
 #include "Tools/DABBuilderTools.h"
@@ -61,6 +64,7 @@ void UDABBuilderMode::Enter()
 
 void UDABBuilderMode::Exit()
 {
+	OnDragEnded();
 	UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(GetInteractiveToolsContext());
 	Super::Exit();
 }
@@ -124,6 +128,8 @@ void UDABBuilderMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractive
 void UDABBuilderMode::ModeTick(float DeltaTime)
 {
 	Super::ModeTick(DeltaTime);
+	// The TRS gizmo translates the camera after InputWidgetDelta, outside UpdateInternalData.
+	RestoreCamera();
 	if (bOpeningToolPending)
 	{
 		bOpeningToolPending = false;
@@ -138,6 +144,29 @@ bool UDABBuilderMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) co
 		return false;
 	}
 	return Super::ShouldToolStartBeAllowed(ToolIdentifier);
+}
+
+bool UDABBuilderMode::BeginTransform(const FGizmoState& InState)
+{
+	// Observe the transaction, leaving the level viewport in charge of manipulation and undo.
+	// An unspecified mode is resolved from the viewport on the first delta.
+	OnDragStarted();
+	// Arrow-key nudges use the same transaction callbacks, but are not mouse drags.
+	const UTransformGizmo* Gizmo = UE::EditorTransformGizmoUtil::FindDefaultTransformGizmo(
+		GetModeManager()->GetInteractiveToolsContext()->ToolManager);
+	if (!Gizmo || !Gizmo->bInInteraction ||
+		(InState.TransformMode != EGizmoTransformMode::Translate && InState.TransformMode != EGizmoTransformMode::None))
+	{
+		DragState = EDragState::Moving;
+	}
+	return false;
+}
+
+bool UDABBuilderMode::EndTransform(const FGizmoState& InState)
+{
+	// ITF also calls EndTransform before rolling back a canceled drag.
+	OnDragEnded();
+	return false;
 }
 
 bool UDABBuilderMode::StartTracking(FEditorViewportClient* ViewportClient, FViewport* Viewport)
@@ -158,9 +187,12 @@ bool UDABBuilderMode::InputDelta(FEditorViewportClient* ViewportClient, FViewpor
 	{
 		return true;
 	}
-	if (ViewportClient)
+	if (DragState == EDragState::Undecided && ViewportClient && ViewportClient->Viewport)
 	{
-		OnDragDelta(ViewportClient->IsShiftPressed(), ViewportClient->GetWidgetMode() == UE::Widget::WM_Translate, Drag);
+		const UEditorTransformGizmoContextObject* Context = GetModeManager()->GetGizmoContext();
+		const bool bMoveSelection = ViewportClient->GetWidgetMode() == UE::Widget::WM_Translate
+			&& !(Context && Context->bIsManipulatingPivot) && !ViewportClient->IsAltPressed();
+		OnDragDelta(ViewportClient->IsShiftPressed(), bMoveSelection, Drag);
 		HoldCamera(ViewportClient);
 	}
 	// Not handled: the level editor moves the selection, which after a copy is the copies.
@@ -170,19 +202,32 @@ bool UDABBuilderMode::InputDelta(FEditorViewportClient* ViewportClient, FViewpor
 void UDABBuilderMode::UpdateInternalData()
 {
 	Super::UpdateInternalData();
-	// The level editor calls this right after it moved the camera along with a Shift drag.
-	if (DragState == EDragState::Copying && HeldCameraClient)
+	// Classic controls apply camera movement before this notification.
+	RestoreCamera();
+}
+
+void UDABBuilderMode::RestoreCamera()
+{
+	if (HeldCameraClient && GEditor && GEditor->GetAllViewportClients().Contains(HeldCameraClient))
 	{
-		HeldCameraClient->SetViewLocation(HeldCameraLocation);
+		if (HeldCameraClient->GetViewLocation() != HeldCameraLocation)
+		{
+			HeldCameraClient->SetViewLocation(HeldCameraLocation);
+		}
+		if (HeldCameraClient->GetLookAtLocation() != HeldLookAt)
+		{
+			HeldCameraClient->SetLookAtLocation(HeldLookAt);
+		}
 	}
 }
 
 void UDABBuilderMode::HoldCamera(FEditorViewportClient* ViewportClient)
 {
-	if (DragState == EDragState::Copying && ViewportClient)
+	if (DragState == EDragState::Copying && ViewportClient && !HeldCameraClient)
 	{
 		HeldCameraClient = ViewportClient;
 		HeldCameraLocation = ViewportClient->GetViewLocation();
+		HeldLookAt = ViewportClient->GetLookAtLocation();
 	}
 }
 
@@ -194,7 +239,8 @@ void UDABBuilderMode::OnDragStarted()
 
 void UDABBuilderMode::OnDragEnded()
 {
-	// Inside the drag's undo step still (the level editor ends tracking before it closes the transaction).
+	RestoreCamera();
+	// Both input paths finish here before the viewport closes its move transaction.
 	UDABBuilderSubsystem* Builder = DragState == EDragState::Copying ? UDABBuilderSubsystem::Get(GetWorld()) : nullptr;
 	for (const TPair<TWeakObjectPtr<ADABColumn>, TWeakObjectPtr<ADABColumn>>& Pair : CopiedFrom)
 	{
@@ -220,7 +266,8 @@ bool UDABBuilderMode::OnDragDelta(bool bShiftDown, bool bTranslating, const FVec
 	// The first movement decides, as the level editor's Alt-drag duplicate does: Shift then, or an ordinary move.
 	DragState = EDragState::Moving;
 	const TArray<ADABColumn*> Sources = DABBuildActions::GetSelectedColumns();
-	if (!bShiftDown || !bTranslating || !GEditor || Sources.Num() == 0 || GEditor->GetSelectedActorCount() != Sources.Num())
+	if (!bShiftDown || !bTranslating || !GEditor || Sources.IsEmpty() || GEditor->GetSelectedActorCount() != Sources.Num()
+		|| Sources.ContainsByPredicate([](const ADABColumn* Column) { return Column->IsLockLocation(); }))
 	{
 		return false;
 	}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GizmoEdModeInterface.h"
 #include "Tools/LegacyEdModeWidgetHelpers.h"
 
 #include "DABBuilderMode.generated.h"
@@ -13,9 +14,8 @@ class FEditorViewportClient;
  * Insert, Flip, Rebuild, Bake) and the builder panel. Selecting a single wall with a door or window starts the opening gizmo.
  * Open it from the Modes dropdown or the level editor toolbar's DAB Builder button.
  *
- * Built on the legacy widget mode (as Modeling Mode is) because the level editor draws its move/rotate/scale gizmo
- * and allows box selection only while some active mode says it uses them; a plain UEdMode says nothing, so with
- * DAB Builder alone active nothing could be moved.
+ * UE 5.8 uses IGizmoEdModeInterface for TRS transactions. Keep the same widget base as the editor's
+ * Selection mode for axis input, marquee selection and users who opt into the classic controls.
  *
  * Shift-drag of the move gizmo with only pillars selected copies them, links each copy to its source and selects the
  * copies, which the drag then carries away: a wall is drawn from each selected pillar. A copy that ends where no wall
@@ -25,7 +25,7 @@ class FEditorViewportClient;
  * stays still although Shift normally makes it follow the drag.
  */
 UCLASS()
-class UDABBuilderMode : public UBaseLegacyWidgetEdMode
+class UDABBuilderMode : public UBaseLegacyWidgetEdMode, public IGizmoEdModeInterface
 {
 	GENERATED_BODY()
 
@@ -50,6 +50,12 @@ public:
 	virtual void BindCommands() override;
 	virtual void ModeTick(float DeltaTime) override;
 	virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	// Opt into the editor's TRS gizmo and viewport interactions without changing user preferences.
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
+
+	// Fallback for viewports that still use mouse tracking.
 	virtual bool StartTracking(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool EndTracking(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	virtual bool InputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& Drag, FRotator& Rot, FVector& Scale) override;
@@ -76,7 +82,7 @@ public:
 	void OnDragEnded();
 	bool IsCopyDragActive() const { return DragState == EDragState::Copying; }
 
-	/** During a copy drag: put this viewport's camera back where it is now whenever the level editor moves it. */
+	/** Cache the initial camera and orbit target for the entire copy drag. */
 	void HoldCamera(FEditorViewportClient* ViewportClient);
 
 private:
@@ -94,6 +100,8 @@ private:
 
 	FEditorViewportClient* HeldCameraClient = nullptr;
 	FVector HeldCameraLocation = FVector::ZeroVector;
+	FVector HeldLookAt = FVector::ZeroVector;
+	void RestoreCamera();
 
 	/** This drag's copies and the pillar each was copied from. */
 	TArray<TPair<TWeakObjectPtr<ADABColumn>, TWeakObjectPtr<ADABColumn>>> CopiedFrom;

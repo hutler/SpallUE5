@@ -23,6 +23,12 @@
 #include "Editor/Transactor.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
+#include "BaseGizmos/StateTargets.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/EditorTransformProxy.h"
+#include "EditorGizmos/EditorTRSGizmo.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "Slate/SceneViewport.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -268,6 +274,8 @@ bool FDABBuilderSelectMode::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("it replaces the default mode"), Modes.IsModeActive(FBuiltinEditorModes::EM_Default));
 	// With DAB Builder the only active mode, the level editor asks it whether to draw its gizmo and box select.
+	TestFalse(TEXT("DAB allows ITF viewport interactions"), Modes.RequiresLegacyViewportInteractions());
+	TestNotNull(TEXT("DAB receives editor TRS transactions"), Cast<IGizmoEdModeInterface>(Mode));
 	TestTrue(TEXT("the level editor draws its transform gizmo"), Modes.UsesTransformWidget());
 	TestTrue(TEXT("the gizmo moves"), Modes.UsesTransformWidget(UE::Widget::WM_Translate));
 	TestTrue(TEXT("box selection works"), Modes.AllowsViewportDragTool());
@@ -370,6 +378,111 @@ bool FDABBuilderPlacement::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBuilderTRS, "DABTool.Builder.EditorTRSShiftDragAndUndo", DBT::Flags)
+bool FDABBuilderTRS::RunTest(const FString& Parameters)
+{
+	UWorld* World = DBT::NewMap();
+	const DBT::FModeOn On;
+	FEditorModeTools& Modes = GLevelEditorModeTools();
+	if (!TestNotNull(TEXT("DAB Builder"), On.Mode) || !TestFalse(TEXT("no legacy requirement"), Modes.RequiresLegacyViewportInteractions()))
+	{
+		return false;
+	}
+	if (!UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+	{
+		AddInfo(TEXT("Classic controls selected by the user. Skipping the TRS viewport exercise."));
+		return true;
+	}
+	FEditorViewportClient* Previous = Modes.GetFocusedViewportClient();
+	FEditorViewportClient* Client = Previous;
+	if (!Client && !GEditor->GetLevelViewportClients().IsEmpty())
+	{
+		Client = GEditor->GetLevelViewportClients()[0];
+	}
+	FSceneViewport* View = Client && Client->Viewport ? Client->Viewport->AsSceneViewport() : nullptr;
+	if (!TestNotNull(TEXT("level scene viewport"), View)) { return false; }
+	if (!Previous) { Modes.ReceivedFocus(Client, View); }
+	const UE::Widget::EWidgetMode OriginalMode = Modes.GetWidgetMode();
+	const FVector Eye = Client->GetViewLocation();
+	const FVector Aim = Client->GetLookAtLocation();
+	ON_SCOPE_EXIT
+	{
+		Client->SetViewLocation(Eye);
+		Client->SetLookAtLocation(Aim);
+		Modes.SetWidgetMode(OriginalMode);
+		if (!Previous) { Modes.LostFocus(Client, View); }
+	};
+	Modes.SetWidgetMode(UE::Widget::WM_Translate);
+	ADABColumn* Source = DBT::Column(World, 0, 0);
+	DBT::SelectOnly({ Source });
+	UModeManagerInteractiveToolsContext* Context = Modes.GetInteractiveToolsContext();
+	Modes.Tick(Client, 0.016f);
+	TestTrue(TEXT("editor gizmos remain enabled"), UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(&Modes));
+	UTransformGizmo* Gizmo = UE::EditorTransformGizmoUtil::FindDefaultTransformGizmo(Context->ToolManager);
+	UEditorTransformProxy* Proxy = Gizmo ? Cast<UEditorTransformProxy>(Gizmo->ActiveTarget) : nullptr;
+	if (!TestNotNull(TEXT("editor TRS proxy"), Proxy)) { return false; }
+
+	if (UEditorInteractiveGizmoManager::GetTransformGizmoVersion() == 2)
+	{
+		TestTrue(TEXT("UE 5.8 TRS gizmo is active"), Gizmo->IsA<UEditorTRSGizmo>());
+	}
+	AddInfo(FString::Printf(TEXT("DAB editor gizmo: %s, viewport ITF: %d"), *Gizmo->GetClass()->GetName(), Modes.UsesViewportITF()));
+
+	// Use the editor's actual state target, proxy and viewport. No StartTracking callbacks.
+	const FKeyEvent Shift(EKeys::LeftShift, FModifierKeysState(), 0, false, 0, 0);
+	View->OnKeyDown(View->GetCachedGeometry(), Shift);
+	ON_SCOPE_EXIT { View->OnKeyUp(View->GetCachedGeometry(), Shift); };
+	IGizmoStateTarget* Target = Modes.GetGizmoStateTarget();
+	// A keyboard nudge starts a transaction without pointer capture. Cancel rolls it back.
+	Target->BeginUpdate();
+	Proxy->InputTranslateDelta(FVector(10, 0, 0), EAxisList::X);
+	TestFalse(TEXT("Shift + arrow does not copy"), On.Mode->IsCopyDragActive());
+	TestEqual(TEXT("nudge moved the source"), Source->GetActorLocation(), FVector(10, 0, 0), 1.e-3f);
+	Target->CancelUpdate();
+	Modes.EndTracking(Client, View);
+	TestEqual(TEXT("canceled nudge"), Source->GetActorLocation(), FVector::ZeroVector, 1.e-3f);
+
+	// Stand in for a captured pointer without requiring real screen coordinates.
+	TGuardValue<bool> PointerInteraction(Gizmo->bInInteraction, true);
+	Target->BeginUpdate();
+	Proxy->InputTranslateDelta(FVector(200, 0, 0), EAxisList::X);
+	TestTrue(TEXT("ITF started copy drag"), On.Mode->IsCopyDragActive());
+	// TRS follows the selection after delivering each delta to the viewport.
+	Client->SetViewLocation(Eye + FVector(200, 0, 0));
+	Client->SetLookAtLocation(Aim + FVector(200, 0, 0));
+	On.Mode->ModeTick(0.016f);
+	TestEqual(TEXT("TRS keeps the camera still"), Client->GetViewLocation(), Eye, 1.e-3f);
+	TestEqual(TEXT("TRS keeps the orbit target"), Client->GetLookAtLocation(), Aim, 1.e-3f);
+	Proxy->InputTranslateDelta(FVector(100, 0, 0), EAxisList::X);
+	Client->SetViewLocation(Eye + FVector(100, 0, 0));
+	Target->EndUpdate();
+	Modes.EndTracking(Client, View);
+	TestFalse(TEXT("copy finished"), On.Mode->IsCopyDragActive());
+	TestEqual(TEXT("last camera movement undone on release"), Client->GetViewLocation(), Eye, 1.e-3f);
+	TestEqual(TEXT("one copy across two deltas"), DBT::CountColumns(World), 2);
+	TestEqual(TEXT("one connecting wall"), DBT::CountWalls(World), 1);
+	TestEqual(TEXT("source did not move"), Source->GetActorLocation(), FVector::ZeroVector, 1.e-3f);
+	const TArray<ADABColumn*> Selected = DABBuildActions::GetSelectedColumns();
+	if (TestEqual(TEXT("one selected pillar"), Selected.Num(), 1))
+	{
+		TestEqual(TEXT("both deltas went to the copy"), Selected[0]->GetActorLocation(), FVector(300, 0, 0), 1.e-3f);
+	}
+	TestTrue(TEXT("undo the TRS gesture"), GEditor->UndoTransaction());
+	TestEqual(TEXT("undo removes the copy"), DBT::CountColumns(World), 1);
+	TestEqual(TEXT("undo removes its wall"), DBT::CountWalls(World), 0);
+
+	DBT::SelectOnly({ Source });
+	Target->BeginUpdate();
+	Proxy->InputTranslateDelta(FVector(200, 0, 0), EAxisList::X);
+	TestTrue(TEXT("new Shift drag after undo"), On.Mode->IsCopyDragActive());
+	Target->CancelUpdate();
+	Modes.EndTracking(Client, View);
+	TestFalse(TEXT("Escape ends the copy drag"), On.Mode->IsCopyDragActive());
+	TestEqual(TEXT("Escape removes the copy"), DBT::CountColumns(World), 1);
+	TestEqual(TEXT("Escape removes its wall"), DBT::CountWalls(World), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBuilderShiftCopy, "DABTool.Builder.ShiftDragCopiesAndLinksThePillar", DBT::Flags)
 bool FDABBuilderShiftCopy::RunTest(const FString& Parameters)
 {
@@ -392,6 +505,11 @@ bool FDABBuilderShiftCopy::RunTest(const FString& Parameters)
 	Mode->OnDragStarted();
 	TestFalse(TEXT("Shift while rotating: no copy"), Mode->OnDragDelta(true, false, FVector(10.0, 0.0, 0.0)));
 	Mode->OnDragEnded();
+	Source->SetLockLocation(true);
+	Mode->OnDragStarted();
+	TestFalse(TEXT("Shift on a locked pillar: no copy"), Mode->OnDragDelta(true, true, FVector(10.0, 0.0, 0.0)));
+	Mode->OnDragEnded();
+	Source->SetLockLocation(false);
 	TestFalse(TEXT("Shift with no drag begun: no copy"), Mode->OnDragDelta(true, true, FVector(10.0, 0.0, 0.0)));
 	TestEqual(TEXT("still one pillar"), DBT::CountColumns(World), 1);
 
