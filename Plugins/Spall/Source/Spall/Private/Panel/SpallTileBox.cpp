@@ -2,6 +2,7 @@
 
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
+#include "NavCollision.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
 
@@ -83,6 +84,12 @@ UStaticMesh* Spall::BuildTileBox(UObject* Outer, double WidthCm, double HeightCm
 	// The slot names only (the imported-name argument exists in editor builds alone: the Game target refused it).
 	Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Faces")));
 	Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Sides")));
+	// Runtime meshes skip the editor's texture streaming build. Both slots use S cm per repeat on UV0.
+	for (FStaticMaterial& Slot : Mesh->GetStaticMaterials())
+	{
+		Slot.UVChannelData = FMeshUVChannelInfo(0.f);
+		Slot.UVChannelData.LocalUVDensities[0] = float(S);
+	}
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;               // the only path in a cooked game
 	Params.bBuildSimpleCollision = true;    // one box from the bounds: exactly the tile or sheet
@@ -97,8 +104,11 @@ UStaticMesh* Spall::BuildTileBox(UObject* Outer, double WidthCm, double HeightCm
 		Body->InvalidatePhysicsData();
 		Body->CreatePhysicsMeshes();
 	}
-	// Instanced components export navigation only through the mesh's nav collision (a static mesh component falls back
-	// to its body): without it the navmesh had holes over every instanced tile (NavRebuildsAfterCut, 2026-10-24).
-	Mesh->CreateNavCollision();
+	// Instanced tiles need explicit nav geometry. CreateNavCollision expects cooked data which cannot
+	// exist for a transient mesh, so gather the box directly from the runtime body.
+	UNavCollision* Nav = NewObject<UNavCollision>(Mesh, NAME_None, RF_Transient);
+	Nav->bGatherConvexGeometry = true;
+	Nav->GatherCollision();
+	Mesh->SetNavCollision(Nav);
 	return Mesh;
 }

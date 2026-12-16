@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
+#include "NavCollision.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
 #include "Rendering/PositionVertexBuffer.h"
@@ -99,7 +100,16 @@ bool FSpallTileBoxBuildsAtRunTime::RunTest(const FString&)
 	}
 	TestEqual(TEXT("every triangle faces out along its normal"), Facing, Indices.Num() / 3);
 
-	TestNotNull(TEXT("nav collision (instanced components export navigation only through it)"), Mesh->GetNavCollision());
+	for (const FStaticMaterial& Slot : Mesh->GetStaticMaterials())
+	{
+		TestTrue(TEXT("streaming data initialized"), Slot.UVChannelData.IsInitialized());
+		TestEqual(TEXT("UV0 density in cm per repeat"), Slot.UVChannelData.LocalUVDensities[0], 200.f);
+	}
+	if (const UNavCollisionBase* Nav = Mesh->GetNavCollision())
+	{
+		TestTrue(TEXT("navigation covers the tile"), Nav->GetBounds().GetSize().Equals(FVector(100, 1.25, 100), 0.01));
+	}
+	else { AddError(TEXT("Missing navigation geometry for instanced tiles")); }
 	const UBodySetup* Body = Mesh->GetBodySetup();
 	if (TestNotNull(TEXT("a body setup"), Body) && TestEqual(TEXT("one box"), Body->AggGeom.BoxElems.Num(), 1))
 	{
