@@ -32,6 +32,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Debris
+{
 namespace SpallDebrisTest
 {
 	constexpr EAutomationTestFlags Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -744,5 +746,6 @@ bool FSpallSoundAttenuationReachesTheSound::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("SPALL_PERF sound PlaySound (40 plays): p50 %.4f p95 %.4f max %.4f ms"), Ms[19], Ms[37], Ms.Last()));
 	return true;
 }
+} // namespace SpallTests::Debris
 
 #endif

@@ -17,6 +17,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::TileBox
+{
 namespace SpallTileBoxTest
 {
 	constexpr EAutomationTestFlags Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -144,5 +146,6 @@ bool FSpallTileBoxBuildsAtRunTime::RunTest(const FString&)
 	AddInfo(FString::Printf(TEXT("SPALL_PERF spike tile box build: first %.3f ms, then %.3f ms each (20 variants)"), BuildMs, (FPlatformTime::Seconds() - T1) * 1000.0 / 20.0));
 	return true;
 }
+} // namespace SpallTests::TileBox
 
 #endif

@@ -429,8 +429,8 @@ bool FDABBakeKeepsDoor::RunTest(const FString& Parameters)
 // The panel's view of a bake
 // ---------------------------------------------------------------------------------------------------
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBakeSummary, "DABTool.Bake.SummaryCountsBakedAndWarnsWhenTheMeshIsGone", DBK::Flags)
-bool FDABBakeSummary::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBakeSummaryTest, "DABTool.Bake.SummaryCountsBakedAndWarnsWhenTheMeshIsGone", DBK::Flags)
+bool FDABBakeSummaryTest::RunTest(const FString& Parameters)
 {
 	const DBK::FBakeFolder Folder(TEXT("Summary"));
 	UWorld* World = DBK::NewMap();

@@ -6,6 +6,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Geometry
+{
 namespace SpallGeometryTest
 {
 	using namespace Spall::Geo;
@@ -750,5 +752,6 @@ bool FSpallCustomProblems::RunTest(const FString&)
 	TestTrue(TEXT("... but not jagged (the origin does not see every edge)"), HasProblem(Away, true, TEXT("jagged")));
 	return true;
 }
+} // namespace SpallTests::Geometry
 
 #endif

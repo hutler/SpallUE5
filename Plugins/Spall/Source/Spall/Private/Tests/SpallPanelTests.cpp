@@ -37,6 +37,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Panel
+{
 namespace SpallPanelTest
 {
 	using namespace Spall::Geo;
@@ -2210,5 +2212,6 @@ bool FSpallPresetShippedClean::RunTest(const FString&)
 	TestEqual(TEXT("the eight shipped presets"), Presets, 8);
 	return true;
 }
+} // namespace SpallTests::Panel
 
 #endif

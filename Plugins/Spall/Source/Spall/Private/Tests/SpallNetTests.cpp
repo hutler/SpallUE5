@@ -16,6 +16,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Net
+{
 namespace SpallNetTest
 {
 	using namespace Spall::Geo;
@@ -471,5 +473,6 @@ bool FSpallNetClientChecksTheLatestHash::RunTest(const FString&)
 	TestEqual(TEXT("a drifted panel is caught"), Client->NumHashMismatches, 1);
 	return true;
 }
+} // namespace SpallTests::Net
 
 #endif

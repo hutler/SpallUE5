@@ -148,7 +148,7 @@ namespace Spall::Geo
 
 	namespace
 	{
-		int64 Cross(FPoint O, FPoint A, FPoint B) { return int64(A.X - O.X) * (B.Y - O.Y) - int64(A.Y - O.Y) * (B.X - O.X); }
+		int64 CutterCross(FPoint O, FPoint A, FPoint B) { return int64(A.X - O.X) * (B.Y - O.Y) - int64(A.Y - O.Y) * (B.X - O.X); }
 		int32 Sign(int64 V) { return V > 0 ? 1 : (V < 0 ? -1 : 0); }
 
 		/** P on the segment AB, given that the three are collinear. */
@@ -160,7 +160,7 @@ namespace Spall::Geo
 		/** The closed segments AB and CD share at least one point. */
 		bool Meet(FPoint A, FPoint B, FPoint C, FPoint D)
 		{
-			const int32 D1 = Sign(Cross(C, D, A)), D2 = Sign(Cross(C, D, B)), D3 = Sign(Cross(A, B, C)), D4 = Sign(Cross(A, B, D));
+			const int32 D1 = Sign(CutterCross(C, D, A)), D2 = Sign(CutterCross(C, D, B)), D3 = Sign(CutterCross(A, B, C)), D4 = Sign(CutterCross(A, B, D));
 			if (D1 * D2 < 0 && D3 * D4 < 0) { return true; }
 			return (D1 == 0 && Within(C, D, A)) || (D2 == 0 && Within(C, D, B)) || (D3 == 0 && Within(A, B, C)) || (D4 == 0 && Within(A, B, D));
 		}
@@ -193,7 +193,7 @@ namespace Spall::Geo
 		for (int32 i = 0; i < N && !bCrossing; ++i)
 		{
 			const FPoint A = Pts[i], B = Pts[(i + 1) % N], C = Pts[(i + 2) % N];
-			if (Cross(A, B, C) == 0 && (int64(B.X - A.X) * (C.X - B.X) + int64(B.Y - A.Y) * (C.Y - B.Y)) < 0) { bCrossing = true; }
+			if (CutterCross(A, B, C) == 0 && (int64(B.X - A.X) * (C.X - B.X) + int64(B.Y - A.Y) * (C.Y - B.Y)) < 0) { bCrossing = true; }
 			for (int32 j = i + 2; j < N && !bCrossing; ++j)
 			{
 				if (i == 0 && j == N - 1) { continue; }  // the last edge and the first are neighbours
@@ -210,7 +210,7 @@ namespace Spall::Geo
 			bool bStar = true;
 			for (int32 k = 0; k < N && bStar; ++k)
 			{
-				const int32 Sk = Sign(Cross(O, Pts[k], Pts[(k + 1) % N]));
+				const int32 Sk = Sign(CutterCross(O, Pts[k], Pts[(k + 1) % N]));
 				if (Sk == 0 || (Turn != 0 && Sk != Turn)) { bStar = false; }
 				Turn = Sk;
 			}

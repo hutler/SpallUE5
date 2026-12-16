@@ -21,6 +21,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Library
+{
 namespace SpallLibraryTest
 {
 	constexpr EAutomationTestFlags Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -270,5 +272,6 @@ bool FSpallContentPresetsAreComplete::RunTest(const FString&)
 	}
 	return true;
 }
+} // namespace SpallTests::Library
 
 #endif

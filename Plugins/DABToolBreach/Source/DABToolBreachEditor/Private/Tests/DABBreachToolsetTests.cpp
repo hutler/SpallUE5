@@ -41,26 +41,24 @@ namespace DABBreachToolsetTest
 	}
 }
 
-namespace DBT = DABBreachToolsetTest;
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBreachToolsetWalls, "DABTool.MCP.BreachToolset.WallsBecomeDestructibleAndBake", DBT::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBreachToolsetWalls, "DABTool.MCP.BreachToolset.WallsBecomeDestructibleAndBake", DABBreachToolsetTest::Flags)
 bool FDABBreachToolsetWalls::RunTest(const FString& Parameters)
 {
 	TestTrue(TEXT("registered with the Toolset Registry"), UToolsetRegistry::IsToolsetClassRegistered(UDABBreachToolset::StaticClass()));
-	ADABWall* Wall = DBT::WallInNewMap();
+	ADABWall* Wall = DABBreachToolsetTest::WallInNewMap();
 	if (!TestNotNull(TEXT("a wall"), Wall)) { return false; }
 	TArray<ADABWall*> Walls;
-	TestEqual(TEXT("ListWalls raises nothing"), DBT::Raised([&Walls]() { Walls = UDABBreachToolset::ListWalls(); }), FString());
+	TestEqual(TEXT("ListWalls raises nothing"), DABBreachToolsetTest::Raised([&Walls]() { Walls = UDABBreachToolset::ListWalls(); }), FString());
 	TestTrue(TEXT("lists the wall"), Walls.Num() == 1 && Walls[0] == Wall);
 
 	// Not destructible yet: the bake makes static meshes and no panel.
 	TestFalse(TEXT("a new wall is solid"), Wall->bDestructible);
 	FDABBakeSummary Solid;
-	TestEqual(TEXT("BakeLevel raises nothing"), DBT::Raised([&Solid]() { Solid = UDABBreachToolset::BakeLevel(); }), FString());
+	TestEqual(TEXT("BakeLevel raises nothing"), DABBreachToolsetTest::Raised([&Solid]() { Solid = UDABBreachToolset::BakeLevel(); }), FString());
 	TestTrue(TEXT("a solid wall: baked, no panel, no errors"), Solid.Sources >= 1 && Solid.Panels.Num() == 0 && Solid.Errors.Num() == 0);
 
 	// Destructible with the default preset, as one undo step.
-	TestEqual(TEXT("SetWallDestructible raises nothing"), DBT::Raised([Wall]() { UDABBreachToolset::SetWallDestructible(Wall, nullptr, true); }), FString());
+	TestEqual(TEXT("SetWallDestructible raises nothing"), DABBreachToolsetTest::Raised([Wall]() { UDABBreachToolset::SetWallDestructible(Wall, nullptr, true); }), FString());
 	TestTrue(TEXT("destructible, default preset"), Wall->bDestructible && Wall->GetSpallPreset() && Wall->GetSpallPreset()->GetName() == TEXT("DA_Spall_DABWall20"));
 	TestTrue(TEXT("undo"), GEditor->UndoTransaction());
 	TestFalse(TEXT("undone: solid again"), Wall->bDestructible);
@@ -83,10 +81,10 @@ bool FDABBreachToolsetWalls::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBreachToolsetRaises, "DABTool.MCP.BreachToolset.NullWallRaises", DBT::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDABBreachToolsetRaises, "DABTool.MCP.BreachToolset.NullWallRaises", DABBreachToolsetTest::Flags)
 bool FDABBreachToolsetRaises::RunTest(const FString& Parameters)
 {
-	const FString Message = DBT::Raised([]() { UDABBreachToolset::SetWallDestructible(nullptr, nullptr, true); });
+	const FString Message = DABBreachToolsetTest::Raised([]() { UDABBreachToolset::SetWallDestructible(nullptr, nullptr, true); });
 	TestTrue(*FString::Printf(TEXT("a null wall raises \"Wall is null\" (raised: \"%s\")"), *Message), Message.Contains(TEXT("Wall is null")));
 	return true;
 }

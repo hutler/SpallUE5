@@ -21,6 +21,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Perf
+{
 namespace SpallPerfTest
 {
 	constexpr EAutomationTestFlags Flags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -477,6 +479,6 @@ bool FSpallPerfScale::RunTest(const FString&)
 	TestEqual(TEXT("and agreed with every hash"), Client->NumHashMismatches, 0);
 	return true;
 }
-
+} // namespace SpallTests::Perf
 
 #endif

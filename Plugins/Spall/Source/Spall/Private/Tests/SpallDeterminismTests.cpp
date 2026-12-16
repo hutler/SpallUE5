@@ -5,6 +5,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace SpallTests::Determinism
+{
 namespace SpallDeterminismTest
 {
 	using namespace Spall::Geo;
@@ -116,5 +118,6 @@ bool FSpallDeterminismPermutations::RunTest(const FString&)
 	TestTrue(TEXT("a full shuffle changes at most 5% of the area cut"), Worst * 20 <= CutArea);
 	return true;
 }
+} // namespace SpallTests::Determinism
 
 #endif
