@@ -8,6 +8,7 @@
 | Add Spall to a C++ or Blueprint workflow | [Project integration](INTEGRATION.md) |
 | Author layers, materials, openings and custom shapes | [Spall manual · PDF](../Plugins/Spall/Docs/Spall_Manual_EN.pdf) |
 | Look up the supplied presets, materials and cutters | [Starter library](../Plugins/Spall/Docs/StarterLibrary.md) |
+| Match cut shapes, edge effects and callbacks to the GDC talk | [How Spall handles a cut](DESTRUCTION.md) |
 | Understand event ordering, prediction and late joins | [Replication](REPLICATION.md) |
 | Build, run automation, profile or package the plugin | [Development and testing](DEVELOPMENT.md) |
 | Use Spall through Unreal's editor toolset | [SpallMCP tools](../Plugins/SpallMCP/Docs/SpallContentSkill.md) |

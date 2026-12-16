@@ -3,7 +3,7 @@
 # SpallUE5
 
 **Procedural destruction for Unreal Engine 5.8**<br>
-C++ and Blueprints · Beta 0.1.0 · [MIT](LICENSE)
+C++ and Blueprints · Beta 0.1.0 · [MIT](LICENSE) · [Download the plugin and demo for Windows](https://github.com/hutler/SpallUE5/releases/latest)
 
 Spall is a plugin for destructible walls, floors and ceilings. Build a wall from two sheets of drywall and a row of studs. Cut through the front sheet to expose the studs, or switch to plywood and see how the same impact changes the opening.
 
