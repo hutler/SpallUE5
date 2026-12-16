@@ -25,6 +25,8 @@
 #include "Serialization/BitReader.h"
 #include "Serialization/BitWriter.h"
 #include "SpallCutter.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "../Panel/SpallDecoration.h"
 #include "SpallGameplayLibrary.h"
 #include "SpallGeometry.h"
 #include "SpallMaterial.h"
@@ -2212,6 +2214,187 @@ bool FSpallPresetShippedClean::RunTest(const FString&)
 	TestEqual(TEXT("the eight shipped presets"), Presets, 8);
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpallSurfaceGrid, "Spall.Surface.Grid", Flags)
+bool FSpallSurfaceGrid::RunTest(const FString&)
+{
+	FCutRequest Q;
+	Q.Shape = ECutterShape::Rect;
+	Q.Size = 50;
+	Q.Pattern = {10000, {0, 0}, 4, 8, true};
+	auto Check = [&](int32 X, int32 Y, int32 X0, int32 Y0)
+	{
+		Q.Pos = {X, Y};
+		const FPolygon P = MakeCutter(Q);
+		const FRect B = Bounds(P.Outer);
+		TestTrue(TEXT("aligned cell in panel space"), B.X0 == X0 && B.Y0 == Y0 && B.X1 == X0 + 2500 && B.Y1 == Y0 + 1250);
+		TestEqual(TEXT("one complete cell"), Area(P), int64(2500 * 1250));
+	};
+	Check(100, 100, 0, 0);
+	Check(100, 1300, -1250, 1250);
+	Check(-100, -100, -1250, -1250);
+	Check(2450, 1200, 0, 0); // merely touching a seam must not remove the next row or column
+	Q.Pattern.Origin = {111, -123};
+	Check(300, -20, 111, -123);
+	Q.Pattern = {10000, {0, 0}, 4, 8, true};
+	Q.Pos = {2500, 1250};
+	const FPolygon Three = MakeCutter(Q);
+	TestEqual(TEXT("two cells below and one above the staggered joint"), Area(Three), int64(3 * 2500 * 1250));
+	Q.Pattern = {10000, {0, 0}, 3, 5, false};
+	Q.Pos = {1000050, 100};
+	TestEqual(TEXT("no drift after 100 repeats"), Bounds(MakeCutter(Q).Outer).X0, 1000000);
+	Q.Pattern.Repeat = 0;
+	TestEqual(TEXT("disabled uses original outline"), Area(MakeCutter(Q)), int64(10000));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpallSurfaceLayers, "Spall.Surface.PatternLayers", Flags)
+bool FSpallSurfaceLayers::RunTest(const FString&)
+{
+	FTestWorld W;
+	USpallMaterial* M = Drywall();
+	M->bCutAlongPattern = true;
+	M->PatternCells = FIntPoint(4, 7);
+	TestFalse(TEXT("stagger needs even rows"), M->Problems().IsEmpty());
+	M->PatternCells.Y = 8;
+	M->UVScaleCm = 100.f;
+	M->PatternOffsetUV = FVector2D(0.1, 0.1);
+	FSpallResponse R;
+	R.MinSizeCm = R.MaxSizeCm = 1.f;
+	R.Jaggedness = 0.f;
+	R.MergeRadiusCm = 50.f;
+	M->SetAll(R);
+	USpallPanelPreset* P = OneSheet(M);
+	P->Layers.Add(Sheet(Drywall(), 1.f));
+	ASpallPanel* A = Spawn(W, P);
+	ASpallPanel* B = Spawn(W, P, true);
+	FSpallEvent E = Point(A, 244, 194, ESpallStimulus::Medium);
+	for (ASpallPanel* Panel : {A, B})
+	{
+		Panel->ApplyConfirmed(E);
+		Panel->WaitForWork();
+		const auto& Front = Panel->GetSheetState(0);
+		TestEqual(TEXT("pattern affects the first sheet"), Area(Panel->GetSheetPristine(0)) - Area(Front), int64(2500 * 1250));
+		TestFalse(TEXT("UV offset places the right edge at 135 cm"), Contains(Front, {13400, 10000}));
+		TestTrue(TEXT("next cell remains"), Contains(Front, {13600, 10000}));
+		TestTrue(TEXT("second layer keeps its own response"), Contains(Panel->GetSheetState(1), {13400, 10000}));
+		E.Type = ESpallEventType::Radial;
+		E.Size = 1;
+		E.Pos = FIntPoint(344, 194);
+		Panel->ApplyConfirmed(E);
+		Panel->WaitForWork();
+		TestEqual(TEXT("a radial cut leaves the intermediate brick intact"), Area(Panel->GetSheetPristine(0)) - Area(Panel->GetSheetState(0)), int64(2 * 2500 * 1250));
+		E = Point(A, 244, 194, ESpallStimulus::Medium);
+	}
+	TestEqual(TEXT("worker and serial hashes match"), A->GetConfirmedHash(), B->GetConfirmedHash());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpallSurfaceDecor, "Spall.Surface.Decoration", Flags)
+bool FSpallSurfaceDecor::RunTest(const FString&)
+{
+	FTestWorld W;
+	USpallMaterial* M = Drywall();
+	M->bCutAlongPattern = true;
+	M->PatternCells = FIntPoint(4, 4);
+	M->bStaggerRows = false;
+	M->UVScaleCm = 100.f;
+	ASpallPanel* A = Spawn(W, OneSheet(M), true);
+	A->bDrawUntouchedAsBoxes = true;
+	FSpallDecoration& Sign = A->Decorations.AddDefaulted_GetRef();
+	Sign.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (!TestNotNull(TEXT("plane"), Sign.Mesh.Get())) { return false; }
+	Sign.LocalTransform = FTransform(FRotator(0, 0, 90), FVector(150, 1, 150));
+	A->Rebuild();
+	auto SignArea = [&]()
+	{
+		double Sum = 0;
+		if (UDynamicMeshComponent* D = A->GetDecorationComponent(0))
+		{
+			D->ProcessMesh([&](const UE::Geometry::FDynamicMesh3& Mesh)
+			{
+				for (int32 Id : Mesh.TriangleIndicesItr())
+				{
+					FVector3d X, Y, Z;
+					Mesh.GetTriVertices(Id, X, Y, Z);
+					Sum += ((Y-X) ^ (Z-X)).Length() * 0.5;
+				}
+			});
+		}
+		return Sum;
+	};
+	if (!TestNotNull(TEXT("sign attached"), A->GetDecorationComponent(0))) { return false; }
+	TestFalse(TEXT("cosmetic geometry does not block"), A->GetDecorationComponent(0)->IsCollisionEnabled());
+	TestEqual(TEXT("whole mesh"), SignArea(), 10000.0, 0.01);
+	const FSpallEvent E = Point(A, 275, 275, ESpallStimulus::Medium);
+	const uint64 PristineHash = A->GetConfirmedHash();
+	A->ApplyPredicted(E, 42);
+	A->WaitForWork();
+	TestEqual(TEXT("predicted hole clips the sign"), SignArea(), 9375.0, 0.01);
+	TestEqual(TEXT("decoration never changes confirmed state"), A->GetConfirmedHash(), PristineHash);
+	A->RejectPredicted(42);
+	A->WaitForWork();
+	TestEqual(TEXT("rollback restores sign"), SignArea(), 10000.0, 0.01);
+	A->ApplyConfirmed(E);
+	A->WaitForWork();
+	A->RefreshDecorations();
+	TestEqual(TEXT("refresh preserves damage"), SignArea(), 9375.0, 0.01);
+	A->SetConfirmedState({FLayerState{}}, TBitArray<>());
+	A->WaitForWork();
+	TestEqual(TEXT("no sheet leaves no floating geometry"), SignArea(), 0.0, 0.01);
+	A->OpeningsCm.Add(FBox2D(FVector2D(130, 130), FVector2D(170, 170)));
+	A->Rebuild();
+	TestEqual(TEXT("authored opening clips the sign"), SignArea(), 8400.0, 0.01);
+	A->Decorations.Reset();
+	A->RefreshDecorations();
+	TestNull(TEXT("removing a decoration retires its component"), A->GetDecorationComponent(0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpallSurfaceAttributes, "Spall.Surface.DecorationAttributes", Flags)
+bool FSpallSurfaceAttributes::RunTest(const FString&)
+{
+	FSpallDecorationSource D;
+	D.Window = {-1, -1, 10001, 10001};
+	for (const FVector& P : {FVector(0, 3, 0), FVector(100, 3, 0), FVector(0, 3, 100), FVector(0, 7, 0)})
+	{
+		auto& V = D.Vertices.AddDefaulted_GetRef();
+		V.P = P;
+		V.Normal = FVector3f(0, 1, 0);
+		V.Tangent = FVector3f(1, 0, 0);
+		V.Bitangent = FVector3f(0, 0, -1);
+		V.UV = FVector2f(float(P.X / 100), float(P.Z / 100));
+		V.Color = FVector4f(V.UV.X, V.UV.Y, 0, 1);
+	}
+	D.Triangles.Add({0, 1, 2, 2});
+	D.Triangles.Add({0, 1, 3, 3}); // a vertical side projects to a line
+	auto Mesh = D.Clip(Pristine(RectRing({2500, 0, 10000, 10000})));
+	const auto* Attributes = Mesh.Attributes();
+	double Side = 0, Face = 0;
+	for (const int32 Id : Mesh.TriangleIndicesItr())
+	{
+		const auto Verts = Mesh.GetTriangle(Id);
+		const auto UVs = Attributes->PrimaryUV()->GetTriangle(Id);
+		const auto Colors = Attributes->PrimaryColors()->GetTriangle(Id);
+		const int32 Slot = Attributes->GetMaterialID()->GetValue(Id);
+		TestTrue(TEXT("material ID survives clipping"), Slot == 2 || Slot == 3);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const FVector P = Mesh.GetVertex(Verts[i]);
+			const FVector2f UV = Attributes->PrimaryUV()->GetElement(UVs[i]);
+			const FVector4f Color = Attributes->PrimaryColors()->GetElement(Colors[i]);
+			TestTrue(TEXT("no vertices beyond the wall"), P.X >= 25 - 1.e-6);
+			TestTrue(TEXT("UV0 is affine across the new edge"), FMath::Abs(UV.X - P.X / 100) < 1.e-5 && FMath::Abs(UV.Y - P.Z / 100) < 1.e-5);
+			TestTrue(TEXT("colors interpolate with UV0"), FMath::Abs(Color.X - UV.X) < 1.e-5 && FMath::Abs(Color.Y - UV.Y) < 1.e-5);
+		}
+		FVector3d A, B, C;
+		Mesh.GetTriVertices(Id, A, B, C);
+		(Slot == 2 ? Face : Side) += ((B-A) ^ (C-A)).Length() * 0.5;
+	}
+	TestEqual(TEXT("triangle area after clipping"), Face, 2812.5, 0.001);
+	TestEqual(TEXT("side area after clipping"), Side, 112.5, 0.001);
+	return true;
+}
+
 } // namespace SpallTests::Panel
 
 #endif

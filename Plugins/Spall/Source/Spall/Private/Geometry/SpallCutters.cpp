@@ -56,7 +56,7 @@ namespace Spall::Geo
 		};
 	}
 
-	FPolygon MakeCutter(const FCutRequest& Q)
+	FPolygon MakeUnalignedCutter(const FCutRequest& Q)
 	{
 		FPolygon P;
 		TArray<FPoint>& V = P.Outer.Pts;

@@ -71,6 +71,16 @@ namespace Spall::Geo
 	constexpr int32 MaxCustomPoints = 64;
 	constexpr int32 MinCustomEdge = 10;            // per mille: no edge shorter than 1% of the size
 
+	/** Integer panel-space grid. A zero repeat keeps the original cutter. */
+	struct FCutPattern
+	{
+		FCoord Repeat = 0;
+		FPoint Origin;
+		int32 Columns = 1;
+		int32 Rows = 1;
+		bool bStagger = false;
+	};
+
 	struct FCutRequest
 	{
 		ECutterShape Shape = ECutterShape::Ellipse;
@@ -81,6 +91,7 @@ namespace Spall::Geo
 		uint8 Dir = 0;                  // 0..255 turns
 		uint32 Seed = 0;                // drives Splinter jitter and ragged edges
 		uint16 Jag = 0;                 // Ellipse/Radial: per mille of raggedness (0 = a clean polygon, 600 = very torn)
+		FCutPattern Pattern;
 		FCoord MergeRadius = 0;         // 0 disables the merge rule
 	};
 
@@ -117,7 +128,7 @@ namespace Spall::Geo
 
 	SPALL_API FCutOutcome ApplyCut(FLayerState& State, const FLayerState& Pristine, const FCutRequest& Request,
 		TArrayView<const FSegment> Anchors, TArrayView<const FRect> IntactSupports, FCoord SimplifyTolerance = 5,
-		int32 MaxVertices = 4000);
+		int32 MaxVertices = 4000, FPolygon* OutCutter = nullptr);
 	/** Removes the component containing At (glass). */
 	SPALL_API FCutOutcome Shatter(FLayerState& State, FPoint At);
 	/** Removes the components that touch no anchor and overlap no intact support; returns them. */

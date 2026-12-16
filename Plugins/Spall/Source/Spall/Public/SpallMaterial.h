@@ -126,6 +126,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall", meta = (ClampMin = "16"))
 	int32 MaxVerticesPerLayer = 4000;
 
+	/** Remove complete cells touched by a cut. One grid repeats per UV tile on the sheet face. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall|Pattern")
+	bool bCutAlongPattern = false;
+
+	/** Number of units across and up one UV repeat. Each cell must span at least 1 cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall|Pattern", meta = (EditCondition = "bCutAlongPattern"))
+	FIntPoint PatternCells = FIntPoint(4, 8);
+
+	/** Move alternate rows by half a cell for running bond. Use an even number of rows. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall|Pattern", meta = (EditCondition = "bCutAlongPattern"))
+	bool bStaggerRows = true;
+
+	/** UV location of the grid origin relative to the bottom left. Positive V moves down the panel. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall|Pattern", meta = (EditCondition = "bCutAlongPattern"))
+	FVector2D PatternOffsetUV = FVector2D::ZeroVector;
+
+	bool HasValidPattern() const;
+
 	/** Texture repeat, in cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spall", meta = (ClampMin = "1.0"))
 	float UVScaleCm = 100.f;

@@ -226,11 +226,66 @@ namespace Spall::Geo
 		return Total;
 	}
 
+	// The procedural silhouette is generated in SpallCutters.cpp. Project each connected
+	// strip independently, so a concave outline cannot fill a gap between its arms.
+	FPolygon MakeUnalignedCutter(const FCutRequest& Q);
+
+	FPolygon MakeCutter(const FCutRequest& Request)
+	{
+		FPolygon Raw = MakeUnalignedCutter(Request);
+		const FCutPattern& Grid = Request.Pattern;
+		if (Grid.Repeat <= 0 || Grid.Columns < 1 || Grid.Rows < 1 || Grid.Columns > 128 || Grid.Rows > 128
+			|| Grid.Repeat < FMath::Max(Grid.Columns, Grid.Rows) * UnitsPerCm || Raw.Outer.Pts.Num() < 3) { return Raw; }
+
+		// Floor division also for negative coordinates. Compute edges from their absolute
+		// index, never by adding a rounded cell width (which drifts over multiple repeats).
+		auto FloorRatio = [](int64 N, int64 D) { return N / D - (N % D < 0 ? 1 : 0); };
+		struct FAxis
+		{
+			int32 Origin, Count, HalfShift;
+		};
+		auto Edge = [&](FAxis Axis, int64 I)
+		{
+			return FCoord(Axis.Origin + FloorRatio((2 * I + Axis.HalfShift) * Grid.Repeat + Axis.Count, 2 * Axis.Count));
+		};
+		auto Cell = [&](FAxis Axis, int64 Coord)
+		{
+			return FloorRatio((Coord - Axis.Origin + 1) * (2 * Axis.Count) - Axis.Count - 1
+				- int64(Axis.HalfShift) * Grid.Repeat, 2LL * Grid.Repeat);
+		};
+		const FRect B = Bounds(Raw.Outer);
+		const FAxis Y{Grid.Origin.Y, Grid.Rows, 0};
+		const int64 First = Cell(Y, B.Y0), Last = Cell(Y, int64(B.Y1) - 1);
+		if (Last - First >= 512) { return Raw; } // bound work on unusually large or invalid events
+		FLayerState Shape;
+		Shape.Components.Add(Raw);
+		TArray<FGeneralPolygon2d> Strips;
+		for (int64 Row = First; Row <= Last; ++Row)
+		{
+			const FAxis X{Grid.Origin.X, Grid.Columns, Grid.bStagger && Row % 2 != 0 ? 1 : 0};
+			const FCoord Bottom = Edge(Y, Row), Top = Edge(Y, Row + 1);
+			for (const FPolygon& Strip : ClipToRect(Shape, {B.X0, Bottom, B.X1, Top}))
+			{
+				const FRect Span = Bounds(Strip.Outer);
+				const FCoord Left = Edge(X, Cell(X, Span.X0));
+				const FCoord Right = Edge(X, Cell(X, int64(Span.X1) - 1) + 1);
+				Strips.Add(ToEngine(FPolygon{RectRing({Left, Bottom, Right, Top}), {}}));
+			}
+		}
+		TArray<FGeneralPolygon2d> Joined;
+		if (Strips.IsEmpty() || !UE::Geometry::PolygonsUnion(Strips, Joined, false)) { return Raw; }
+		TArray<FPolygon> Result = FromEngine(Joined);
+		if (Result.Num() != 1) { return Raw; }
+		return MoveTemp(Result[0]);
+	}
+
 	FCutOutcome ApplyCut(FLayerState& State, const FLayerState& Pristine, const FCutRequest& Request,
-		TArrayView<const FSegment> Anchors, TArrayView<const FRect> IntactSupports, FCoord SimplifyTolerance, int32 MaxVertices)
+		TArrayView<const FSegment> Anchors, TArrayView<const FRect> IntactSupports, FCoord SimplifyTolerance, int32 MaxVertices, FPolygon* OutCutter)
 	{
 		FCutOutcome Out;
-		const FPolygon Cutter = MakeCutter(Request);
+		FPolygon LocalCutter;
+		FPolygon& Cutter = OutCutter ? *OutCutter : LocalCutter;
+		Cutter = MakeCutter(Request);
 		if (State.Components.Num() == 0 || Cutter.Outer.Pts.Num() < 3) { return Out; }
 		const FRect CB = Bounds(Cutter.Outer);
 		TArray<FPolygon> Near = State.Components;
@@ -257,7 +312,8 @@ namespace Spall::Geo
 		// gap at the cusp), and a true morphological closing only opened a ~3 mm channel, because the gap between two
 		// round holes widens at once off the centre line. The hull is exact on integer points and local: it never
 		// touches the panel's corners or edges, a door's edges, or holes farther than 2r away.
-		if (Request.MergeRadius > 0 && Next.Num() > 0 && Pristine.Components.Num() > 0)
+		// A convex bridge between neighboring patterned cuts would cross the authored seams.
+		if (Request.Pattern.Repeat == 0 && Request.MergeRadius > 0 && Next.Num() > 0 && Pristine.Components.Num() > 0)
 		{
 			const double Gap = 2.0 * double(Request.MergeRadius);
 			const double Reach = Gap + double(FMath::Max(CB.X1 - CB.X0, CB.Y1 - CB.Y0));  // how far from the cut to look
@@ -312,7 +368,7 @@ namespace Spall::Geo
 		// 4. Simplify, then harder while over the vertex cap (at most eight doublings, then the cap is accepted).
 		FLayerState Result;
 		Result.Components = MoveTemp(Next);
-		Simplify(Result, SimplifyTolerance);
+		Simplify(Result, Request.Pattern.Repeat > 0 ? 0 : SimplifyTolerance);
 		FCoord Tol = FMath::Max<FCoord>(SimplifyTolerance, 1);
 		for (int32 Round = 0; Round < 8 && VertexCount(Result) > MaxVertices; ++Round)
 		{

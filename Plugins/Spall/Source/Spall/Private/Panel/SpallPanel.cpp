@@ -24,6 +24,7 @@
 #include "SpallPanelPreset.h"
 #include "SpallGameplayLibrary.h"
 #include "SpallCuts.h"
+#include "SpallDecoration.h"
 #include "SpallCutter.h"
 #include "SpallSettings.h"
 #include "SpallStimuli.h"
@@ -52,6 +53,7 @@ struct FSpallLayerConfig
 	float DepthCm = 0.f;
 	float ThicknessCm = 0.f;
 	float UVScaleCm = 100.f;
+	FCutPattern Pattern;
 	FCoord SimplifyTolerance = 5;
 	int32 MaxVertices = 4000;
 	// Edge decoration (USpallMaterial::EdgeMesh): placed by the worker, drawn by per-tile instanced meshes.
@@ -134,6 +136,8 @@ struct FSpallPanelJob
 	TBitArray<> ConfirmedBroken;
 	TArray<uint64> ConfirmedHashes;
 	TArray<FSpallChange> Changes;       // the ones to broadcast
+	TArray<TSharedPtr<const FSpallDecorationSource>> DecorationSources;
+	TArray<TUniquePtr<UE::Geometry::FDynamicMesh3>> ClippedDecorations;
 	TArray<FSpallTileMesh> Tiles;       // every tile whose geometry changed (all of them for a rebuild)
 	TArray<TArray<FRect>> RingBounds;   // per sheet, every ring's bounds (outer, then holes, per component): BuildTile
 	                                    // walks only the rings that reach its tile
@@ -254,6 +258,7 @@ FSpallChange FSpallPanelJob::ApplyOne(const FSpallEvent& E)
 			if (!R || R->Kind == ESpallResponseKind::None) { continue; }
 			if (R->Kind == ESpallResponseKind::Shatter) { AddPieces(s, Shatter(States[s], Pos)); continue; }
 			FCutRequest Q;
+			Q.Pattern = C.Layers[C.SheetLayers[s]].Pattern;
 			Q.Shape = ECutterShape::Radial;
 			Q.Pos = Pos;
 			Q.Size = Radius;
@@ -305,10 +310,10 @@ FSpallChange FSpallPanelJob::ApplyOne(const FSpallEvent& E)
 				continue;
 			}
 			const int32 Stim = int32(E.Stimulus);
-			const FCutRequest Q = SpallCuts::PointRequest(*R, Layer.Custom.IsValidIndex(Stim) ? Layer.Custom[Stim] : TSharedPtr<const TArray<FPoint>>(),
+			FCutRequest Q = SpallCuts::PointRequest(*R, Layer.Custom.IsValidIndex(Stim) ? Layer.Custom[Stim] : TSharedPtr<const TArray<FPoint>>(),
 				Layer.CustomJagged.IsValidIndex(Stim) && Layer.CustomJagged[Stim], Pos, E.Size, E.Dir, E.Seed());
-			AddPieces(s, ApplyCut(States[s], Pristine[s], Q, C.Anchors, IntactMembers(), Layer.SimplifyTolerance, Layer.MaxVertices));
-			LastCutter = MakeCutter(Q);
+			Q.Pattern = Layer.Pattern;
+			AddPieces(s, ApplyCut(States[s], Pristine[s], Q, C.Anchors, IntactMembers(), Layer.SimplifyTolerance, Layer.MaxVertices, &LastCutter));
 			bBreaks = R->bBreaksSupports;
 			bGo = R->bPenetrates;
 		}
@@ -524,12 +529,21 @@ void FSpallPanelJob::Run()
 	SheetHashes.SetNum(NumSheets);
 	RingBounds.SetNum(NumSheets);
 	Whole.Init(false, NumSheets);
+	TBitArray<> DirtyDecorations(bRebuild, DecorationSources.Num());
 	TArray<TPair<int32, int32>> Work;  // (sheet, tile) to build
 	for (int32 s = 0; s < NumSheets; ++s)
 	{
 		SheetHashes[s] = Hash(States[s]);
 		// Untouched, with a box for the whole sheet: the box draws it, no tile is built (O2).
 		Whole[s] = bBoxes && CanBeWhole.IsValidIndex(s) && CanBeWhole[s] && PristineHashes.IsValidIndex(s) && SheetHashes[s] == PristineHashes[s];
+		const bool bChanged = !BeforeHash.IsValidIndex(s) || SheetHashes[s] != BeforeHash[s];
+		if (bChanged && (Whole[s] || (WasWhole.IsValidIndex(s) && WasWhole[s])))
+		{
+			for (int32 i = 0; i < DecorationSources.Num(); ++i)
+			{
+				if (DecorationSources[i] && DecorationSources[i]->Sheet == s) { DirtyDecorations[i] = true; }
+			}
+		}
 		if (Whole[s]) { continue; }
 		// Leaving its box, every tile of the sheet is decided anew (instances for the untouched, meshes for the rest).
 		const bool bLeavesBox = WasWhole.IsValidIndex(s) && WasWhole[s];
@@ -548,6 +562,11 @@ void FSpallPanelJob::Run()
 			for (const FPolygon& Changed : SymmetricDifference(Before[s], States[s]))
 			{
 				const FRect B = Bounds(Changed.Outer);
+				for (int32 i = 0; i < DecorationSources.Num(); ++i)
+				{
+					const auto& D = DecorationSources[i];
+					if (D && D->Sheet == s && Overlaps(D->Window, B, 1)) { DirtyDecorations[i] = true; }
+				}
 				for (int32 t = 0; t < C.NumTiles(); ++t) { if (Overlaps(C.TileRect(t), B, 1)) { Dirty[t] = true; } }
 			}
 		}
@@ -575,6 +594,14 @@ void FSpallPanelJob::Run()
 		}
 	},
 		bParallel ? EParallelForFlags::Unbalanced : EParallelForFlags::ForceSingleThread);
+	ClippedDecorations.SetNum(DecorationSources.Num());
+	for (int32 i = 0; i < DecorationSources.Num(); ++i)
+	{
+		const auto& Source = DecorationSources[i];
+		if (!DirtyDecorations[i] || !Source || !States.IsValidIndex(Source->Sheet)) { continue; }
+		const int32 s = Source->Sheet;
+		ClippedDecorations[i] = MakeUnique<UE::Geometry::FDynamicMesh3>(Source->Clip(States[s]));
+	}
 	CutMs = (T1 - T0) * 1000.0;
 	MeshMs = (FPlatformTime::Seconds() - T1) * 1000.0;
 	for (const FSpallTileMesh& M : Tiles) { ConvertMs = FMath::Max(ConvertMs, M.ConvertMs); }
@@ -1148,6 +1175,15 @@ TSharedRef<const FSpallPanelConfig> ASpallPanel::MakeConfig() const
 					else { L.CustomJagged[s] = R.Cutter->bJagged; }
 				}
 				L.UVScaleCm = M->UVScaleCm;
+				if (M->bCutAlongPattern && M->HasValidPattern())
+				{
+					L.Pattern.Repeat = FMath::RoundToInt(double(L.UVScaleCm) * UnitsPerCm);
+					L.Pattern.Origin = {FCoord(FMath::RoundToInt(M->PatternOffsetUV.X * L.Pattern.Repeat)),
+						FCoord(FMath::RoundToInt(-M->PatternOffsetUV.Y * L.Pattern.Repeat))};
+					L.Pattern.Columns = M->PatternCells.X;
+					L.Pattern.Rows = M->PatternCells.Y;
+					L.Pattern.bStagger = M->bStaggerRows;
+				}
 				L.SimplifyTolerance = FCoord(M->SimplifyToleranceMm * 10.f);
 				L.MaxVertices = M->MaxVerticesPerLayer;
 				L.bEdgeDecor = M->EdgeMesh != nullptr;
@@ -1249,6 +1285,8 @@ void ASpallPanel::Rebuild()
 		S.Pristine = Untouched;
 		S.State = Untouched;
 	}
+
+	CacheDecorations();
 
 	// One mesh component per sheet and tile (transient: rebuilt from the properties, never saved).
 	TileBounds = Config->Bounds;
@@ -1531,6 +1569,14 @@ void ASpallPanel::Publish(TSharedPtr<FSpallPanelJob> Job)
 			Sheets[s].State = MoveTemp(Job->States[s]);
 			if (Job->Confirmed.IsValidIndex(s)) { Sheets[s].Confirmed = MoveTemp(Job->Confirmed[s]); }
 		}
+		for (int32 i = 0; i < Job->ClippedDecorations.Num(); ++i)
+		{
+			if (!Job->ClippedDecorations[i]) { continue; }
+			if (UDynamicMeshComponent* D = GetDecorationComponent(i))
+			{
+				D->SetMesh(MoveTemp(*Job->ClippedDecorations[i]));
+			}
+		}
 		// Sheet modes first. Back to whole: the box at once. Leaving the box: once every new mesh of the sheet collides
 		// (FinishFlip; at once when collision cooks synchronously), so the box blocks until then.
 		for (int32 s = 0; s < Sheets.Num() && s < Job->Whole.Num(); ++s)
@@ -1697,6 +1743,7 @@ USpallLayerComponent* ASpallPanel::GetOrCreateTileComponent(int32 s, int32 Tile)
 
 void ASpallPanel::FillBoxInputs(FSpallPanelJob& Job) const
 {
+	Job.DecorationSources = DecorationSources;
 	Job.bBoxes = bBoxes;
 	Job.PristineHashes = PristineHashes;
 	Job.CanBeWhole.Reset();

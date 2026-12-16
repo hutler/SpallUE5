@@ -12,6 +12,15 @@
 
 #define LOCTEXT_NAMESPACE "SpallMaterial"
 
+bool USpallMaterial::HasValidPattern() const
+{
+	return FMath::IsFinite(UVScaleCm) && UVScaleCm >= 1.f && UVScaleCm <= 30000.f
+		&& PatternCells.X >= 1 && PatternCells.Y >= 1 && PatternCells.X <= 128 && PatternCells.Y <= 128
+		&& FMath::Max(PatternCells.X, PatternCells.Y) <= UVScaleCm
+		&& (!bStaggerRows || (PatternCells.Y % 2 == 0)) && !PatternOffsetUV.ContainsNaN()
+		&& FMath::Abs(PatternOffsetUV.X) <= 1.0 && FMath::Abs(PatternOffsetUV.Y) <= 1.0;
+}
+
 USpallMaterial::USpallMaterial()
 {
 	// Drywall-like defaults; the shipped library (Tools/make_content.py) sets every material's real table.
@@ -130,6 +139,10 @@ TArray<FText> USpallMaterial::Problems() const
 	}
 	if (SimplifyToleranceMm < 0.f) { Out.Add(LOCTEXT("SimplifyNegative", "SimplifyToleranceMm is negative.")); }
 	if (MaxVerticesPerLayer < 16) { Out.Add(FText::Format(LOCTEXT("VerticesUnder", "MaxVerticesPerLayer {0} is under 16."), FText::AsNumber(MaxVerticesPerLayer))); }
+	if (bCutAlongPattern && !HasValidPattern())
+	{
+		Out.Add(LOCTEXT("BadPattern", "Use 1 to 128 cells on each axis, each at least 1 cm wide and high, a UV repeat up to 30000 cm, and UV offsets from -1 to 1. Staggered patterns require an even row count."));
+	}
 	if (UVScaleCm < 1.f) { Out.Add(FText::Format(LOCTEXT("UVUnder", "UVScaleCm {0} is under 1 cm (0 would divide by zero)."), FText::AsNumber(UVScaleCm))); }
 	if (EdgeSpacingCm < 1.f) { Out.Add(FText::Format(LOCTEXT("SpacingUnder", "EdgeSpacingCm {0} is under 1 cm."), FText::AsNumber(EdgeSpacingCm))); }
 	if (ChunksPerSquareMetre < 0.f) { Out.Add(LOCTEXT("ChunksNegative", "ChunksPerSquareMetre is negative.")); }

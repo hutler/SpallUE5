@@ -16,6 +16,31 @@
 class ASpallPanel;
 class USpallMaterial;
 class USpallPanelPreset;
+class UStaticMesh;
+struct FSpallDecorationSource;
+
+/** Cosmetic mesh clipped to the remaining surface of one sheet, projected along panel Y. */
+USTRUCT(BlueprintType)
+struct SPALL_API FSpallDecoration
+{
+	GENERATED_BODY()
+
+	/** Static mesh LOD 0. Enable Allow CPU Access on the mesh before cooking. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall")
+	TObjectPtr<UStaticMesh> Mesh = nullptr;
+
+	/** Zero-based sheet index, skipping support layers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall", meta = (ClampMin = "0"))
+	int32 SheetIndex = 0;
+
+	/** Panel space in cm. X runs right, Z runs up and +Y points out of the front face. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall", meta = (MakeEditWidget = true))
+	FTransform LocalTransform = FTransform::Identity;
+
+	/** Optional replacements by source mesh material slot. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall")
+	TArray<TObjectPtr<UMaterialInterface>> MaterialOverrides;
+};
 
 USTRUCT(BlueprintType)
 struct SPALL_API FSpallAnchors
@@ -175,6 +200,17 @@ public:
 	/** Doors and windows cut before play, as rectangles in panel cm (SPEC S-R6). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall")
 	TArray<FBox2D> OpeningsCm;
+
+	/** Signs, surface trim and other cosmetic meshes. Call RefreshDecorations after changing this array at runtime. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spall", meta = (TitleProperty = "Mesh"))
+	TArray<FSpallDecoration> Decorations;
+
+	/** Refresh decoration sources without resetting existing damage. */
+	UFUNCTION(BlueprintCallable, Category = "Spall")
+	void RefreshDecorations();
+
+	UFUNCTION(BlueprintPure, Category = "Spall")
+	UDynamicMeshComponent* GetDecorationComponent(int32 Index) const;
 
 	/** Saved id, unique per map (SPEC S-R2); assigned when the panel is placed, never derived from its path. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = "Spall")
@@ -398,6 +434,11 @@ private:
 	TArray<TArray<int32>> MemberInstances;
 	TArray<uint64> SheetHashes;   // Hash(Sheets[i].State), set with the state
 	FSpallPanelStats LastStats;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UDynamicMeshComponent>> DecorationComponents;
+	TArray<TSharedPtr<const FSpallDecorationSource>> DecorationSources;
+	void CacheDecorations();
 
 	/** Sheet s, tile t is TileComponents[s * NumTiles() + t]. */
 	UPROPERTY(Transient)
